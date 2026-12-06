@@ -49,8 +49,10 @@ export const CMD = {
   speed: (v: number) => packet(0xbd, [v & 0xff]),
 };
 
-// Darkness 1–4. The printer slows its motor by itself for higher values.
-export const ENERGY: Record<1 | 2 | 3 | 4, number> = { 1: 4000, 2: 6500, 3: 9000, 4: 12000 };
+// Darkness 1–5. The printer slows its motor by itself for higher values.
+export type Darkness = 1 | 2 | 3 | 4 | 5;
+export const MAX_DARKNESS = 5;
+export const ENERGY: Record<Darkness, number> = { 1: 4000, 2: 6500, 3: 9000, 4: 12000, 5: 15000 };
 export const MOTOR_SPEED = 4;
 
 // Pack one row into bytes. These printers read bits LSB-first.

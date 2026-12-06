@@ -1,4 +1,5 @@
 import { WIDTH } from "../printer/protocol";
+import { textInkCutoff, textInkOutline, type TextInk } from "./textInk";
 import type { RenderSource } from "./types";
 
 /** In rotated mode, lines wrap at this length (pixels along the paper). */
@@ -20,6 +21,8 @@ export type TextOptions = {
   /** Line spacing multiplier: 1 (normal), 1.5 or 2 (double). */
   lineSpacing?: number;
   width?: number;
+  /** How glyphs become dots (Settings → Small text). Default "standard" = 50% cut-off, as before. */
+  ink?: TextInk;
 };
 
 export type TextRender = RenderSource & {
@@ -85,9 +88,13 @@ export function renderText(o: TextOptions): TextRender | null {
   ctx.textAlign = o.align;
   const x = o.align === "center" ? blockW / 2 : o.align === "right" ? blockW - PAD : PAD;
   const thick = Math.max(1, Math.round(size / (o.bold ? 12 : 16)));
+  const ink = o.ink ?? "standard";
+  const outline = textInkOutline(ink);
+  if (outline) { ctx.strokeStyle = "#000"; ctx.lineWidth = outline; ctx.lineJoin = "round"; }
   lines.forEach((line, i) => {
     const y = i * lh + 4;
     ctx.fillText(line, x, y);
+    if (outline && line) ctx.strokeText(line, x, y);
     if (!line || !(o.underline || o.strike)) return;
     const w = ctx.measureText(line).width;
     const left = o.align === "center" ? x - w / 2 : o.align === "right" ? x - w : x;
@@ -95,7 +102,8 @@ export function renderText(o: TextOptions): TextRender | null {
     if (o.strike) ctx.fillRect(left, y + Math.round(size * 0.55), w, thick);
   });
 
-  if (!o.rotated) return { canvas: c, threshold: true, size };
+  const cutoff = textInkCutoff(ink);
+  if (!o.rotated) return { canvas: c, threshold: true, cutoff, size };
 
   // Rotate 90° counter-clockwise: lines run along the paper, stacked across its width.
   const r = document.createElement("canvas");
@@ -106,5 +114,5 @@ export function renderText(o: TextOptions): TextRender | null {
   rc.translate(offset, blockW);
   rc.rotate(-Math.PI / 2);
   rc.drawImage(c, 0, 0);
-  return { canvas: r, threshold: true, size };
+  return { canvas: r, threshold: true, cutoff, size };
 }

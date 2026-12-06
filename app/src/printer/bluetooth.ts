@@ -1,5 +1,5 @@
 import { ChooserCancelled, isNativePlatform, keepAwake, printerTransport, type PrinterTransport } from "../platform";
-import { CMD, ENERGY, MOTOR_SPEED, packRow } from "./protocol";
+import { CMD, ENERGY, MOTOR_SPEED, packRow, type Darkness } from "./protocol";
 
 export type PrinterStatus = "busy" | "on" | "";
 export type PrinterCallbacks = {
@@ -126,7 +126,7 @@ export class Printer {
     if (this.pace > 0) await new Promise((resolve) => setTimeout(resolve, this.pace));
   }
 
-  async print(bits: Uint8Array, height: number, width: number, darkness: 1 | 2 | 3 | 4, onProgress: (percent: number) => void): Promise<void> {
+  async print(bits: Uint8Array, height: number, width: number, darkness: Darkness, onProgress: (percent: number) => void): Promise<void> {
     if (!this.hasConnectedDevice) return;
     const rowBytes = width / 8 + 8;
     const maxWrite = this.transport.maxWriteBytes?.() ?? null;

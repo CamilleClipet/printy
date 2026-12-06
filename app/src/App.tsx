@@ -7,6 +7,8 @@ import { renderText } from "./render/renderText";
 import type { RenderedPrint } from "./render/types";
 import { loadSavedImage, saveImage } from "./imageStore";
 import { addPadding, SPACING_LABELS, type Spacing } from "./render/padding";
+import { MAX_DARKNESS, type Darkness } from "./printer/protocol";
+import { isTextInk, TEXT_INK_HINTS, TEXT_INK_LABELS, TEXT_INKS, type TextInk } from "./render/textInk";
 import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESETS, printWidthDots } from "./printer/paper";
 import { saveOrShareImage } from "./platform";
 import { registerNativeBackDismiss } from "./platform/native/backDismissRegistry";
@@ -23,7 +25,7 @@ const LINE_SPACING_LABELS: Record<LineSpacing, string> = { 1: "Normal", 1.5: "1.
 type Draft = {
   text: string; font: FontOption; size: number; bold: boolean; italic: boolean;
   underline: boolean; strike: boolean; align: Align; rotated: boolean; lineSpacing: LineSpacing;
-  topSpace: Spacing; bottomSpace: Spacing; darkness: 1 | 2 | 3 | 4; mode: Mode;
+  topSpace: Spacing; bottomSpace: Spacing; darkness: Darkness; mode: Mode;
 };
 
 const DEFAULT_DRAFT: Draft = {
@@ -33,6 +35,16 @@ const DEFAULT_DRAFT: Draft = {
 };
 const DRAFT_KEY = "printy-draft-v1";
 const PAPER_MM_KEY = "printy-paper-mm";
+const TEXT_INK_KEY = "printy-text-ink";
+
+function readTextInk(): TextInk {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(TEXT_INK_KEY) ?? "null");
+    return isTextInk(value) ? value : "standard";
+  } catch {
+    return "standard";
+  }
+}
 const isSpacing = (value: unknown): value is Spacing => value === "small" || value === "medium" || value === "large";
 const isFont = (value: unknown): value is FontOption => value === '"Helvetica Neue", Arial, sans-serif' || value === 'Georgia, "Times New Roman", serif' || value === 'Menlo, "Courier New", monospace';
 
@@ -54,7 +66,7 @@ function readDraft(): Draft {
       lineSpacing: LINE_SPACINGS.includes(saved.lineSpacing as LineSpacing) ? saved.lineSpacing as LineSpacing : DEFAULT_DRAFT.lineSpacing,
       topSpace: isSpacing(saved.topSpace) ? saved.topSpace : DEFAULT_DRAFT.topSpace,
       bottomSpace: isSpacing(saved.bottomSpace) ? saved.bottomSpace : DEFAULT_DRAFT.bottomSpace,
-      darkness: saved.darkness === 1 || saved.darkness === 2 || saved.darkness === 3 || saved.darkness === 4 ? saved.darkness : DEFAULT_DRAFT.darkness,
+      darkness: typeof saved.darkness === "number" && Number.isInteger(saved.darkness) && saved.darkness >= 1 && saved.darkness <= MAX_DARKNESS ? saved.darkness as Darkness : DEFAULT_DRAFT.darkness,
       mode: saved.mode === "text" || saved.mode === "image" || saved.mode === "test" ? saved.mode : DEFAULT_DRAFT.mode,
     };
   } catch {
@@ -97,7 +109,8 @@ export default function App() {
   const [topSpace, setTopSpace] = useState<Spacing>(initial.topSpace);
   const [bottomSpace, setBottomSpace] = useState<Spacing>(initial.bottomSpace);
   const [fullScreen, setFullScreen] = useState(false);
-  const [darkness, setDarkness] = useState<1 | 2 | 3 | 4>(initial.darkness);
+  const [darkness, setDarkness] = useState<Darkness>(initial.darkness);
+  const [textInk, setTextInk] = useState<TextInk>(readTextInk);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [current, setCurrent] = useState<RenderedPrint | null>(null);
   const [actualSize, setActualSize] = useState<number | null>(null);
@@ -110,6 +123,11 @@ export default function App() {
   const [customPaper, setCustomPaper] = useState(() => !PAPER_PRESETS.some((preset) => preset === paperMm));
   const [customPaperInput, setCustomPaperInput] = useState(String(paperMm));
   const width = printWidthDots(paperMm);
+
+  useEffect(() => {
+    try { localStorage.setItem(TEXT_INK_KEY, JSON.stringify(textInk)); }
+    catch { /* Storage can be unavailable; the in-memory setting still works. */ }
+  }, [textInk]);
 
   useEffect(() => {
     try { localStorage.setItem(PAPER_MM_KEY, JSON.stringify(paperMm)); }
@@ -168,7 +186,7 @@ export default function App() {
 
   useEffect(() => {
     const textSource = mode === "text"
-      ? renderText({ text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, width })
+      ? renderText({ text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, width, ink: textInk })
       : null;
     setActualSize(textSource?.size ?? null);
     const rawSource = mode === "text" ? textSource : mode === "image" ? renderImage(image, width) : renderTest(darkness, width);
@@ -204,7 +222,7 @@ export default function App() {
         if (paper) paper.scrollTop = paper.scrollHeight;
       });
     }
-  }, [mode, text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, darkness, image, topSpace, bottomSpace, width]);
+  }, [mode, text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, darkness, image, topSpace, bottomSpace, width, textInk]);
 
   useEffect(() => {
     if (!fullScreen) return;
@@ -341,9 +359,16 @@ export default function App() {
             <div className="test-strip-control">
               <div className="range">
                 <div className="range-head"><span>Darkness</span><span id="darkVal">{darkness}</span></div>
-                <input type="range" id="dark" min="1" max="4" value={darkness} step="1" onChange={(event) => setDarkness(Number(event.target.value) as 1 | 2 | 3 | 4)} />
+                <input type="range" id="dark" min="1" max={MAX_DARKNESS} value={darkness} step="1" onChange={(event) => setDarkness(Number(event.target.value) as Darkness)} />
               </div>
               <p className="test-strip-hint">Test strip prints 11 bands from 0% (white) to 100% (black). Compare a few strips to find the darkness that looks best.</p>
+            </div>
+            <div className="test-strip-control">
+              <label htmlFor="textInk">Small text</label>
+              <select id="textInk" value={textInk} aria-describedby="textInkHint" onChange={(event) => setTextInk(event.target.value as TextInk)}>
+                {TEXT_INKS.map((ink) => <option key={ink} value={ink}>{TEXT_INK_LABELS[ink]}</option>)}
+              </select>
+              <p className="test-strip-hint" id="textInkHint">{TEXT_INK_HINTS[textInk]} Applies to text only, not images.</p>
             </div>
           </div>
 
