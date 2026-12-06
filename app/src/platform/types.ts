@@ -8,6 +8,8 @@ export interface PrinterTransport {
   connect(hooks: TransportHooks): Promise<string>;
   reconnect?(hooks: TransportHooks): Promise<string>;
   lastDeviceName?(): string | null;
+  /** Largest single write the link accepts (MTU - 3), or null when unknown. */
+  maxWriteBytes?(): number | null;
   write(bytes: Uint8Array): Promise<void>;
   disconnect(): void;
 }
