@@ -142,6 +142,16 @@ What to test
 
 ## Phase 2 — Bluetooth printing (the main reason for this work)
 
+Status: **code done** on branch `mobile_migration_phase2` (`@capacitor-community/bluetooth-le` 8.4, `keep-awake` 8.0). Lint, typecheck,
+48 tests, web build, `./gradlew assembleDebug` and the iOS simulator build are green. Connect and print work on a real iPhone.
+Choices: the native scan has no service filter and matches `af30` **or** an `X6…` name in JS (the plugin ANDs its filters). The transport
+reports the write limit (MTU − 3), and `Printer.print` refuses a paper width whose rows (`width / 8 + 8` bytes) don't fit. `Printer.print`
+reads the `getState` reply (`51 78 A3`, flags in byte 6: no paper, cover open, overheat, low battery) before and after a job, and every
+notification is logged as hex (`[printer] notification`).
+Observed on the X6: the reply is `51 78 a3 01 03 00 | 00 0e 24 | crc ff`. The flags stayed `00` while the light blinked red (low battery,
+it stopped after charging). `0e` didn't change after charging, and the last byte went from `24` to `26` (maybe the head temperature). So the red light isn't reported over Bluetooth.
+Still to do: the real-printer tests below (long strips at 80 mm and the max width, failure cases, sleep and reconnect, Android).
+
 Steps
 1. `npm i @capacitor-community/bluetooth-le @capacitor-community/keep-awake`, `npx cap sync`.
 2. `src/platform/native/bluetooth.ts`: port Print Pak's file. It already contains what Printy needs:
