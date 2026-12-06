@@ -44,4 +44,12 @@ describe("rgbaToBits", () => {
     expect(dotRatio).toBeGreaterThanOrEqual(0.4);
     expect(dotRatio).toBeLessThanOrEqual(0.6);
   });
+
+  it("prints lighter grays with a lower cut-off", () => {
+    // 166 = "35% gray or darker", 191 = "25% gray or darker".
+    const data = rgbaPixels([[179, 179, 179, 255], [160, 160, 160, 255], [200, 200, 200, 255]]);
+    expect(Array.from(rgbaToBits(data, 3, 1, true))).toEqual([0, 0, 0]);
+    expect(Array.from(rgbaToBits(data, 3, 1, true, 166))).toEqual([0, 1, 0]);
+    expect(Array.from(rgbaToBits(data, 3, 1, true, 191))).toEqual([1, 1, 0]);
+  });
 });

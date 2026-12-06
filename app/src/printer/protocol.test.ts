@@ -42,7 +42,7 @@ describe("printer protocol", () => {
     expect(Array.from(CMD.energy(12000))).toEqual(Array.from(packet(0xaf, [0xe0, 0x2e])));
     expect(Array.from(CMD.feed(90))).toEqual(Array.from(packet(0xa1, [0x5a, 0x00])));
     expect(Array.from(CMD.speed(4))).toEqual(Array.from(packet(0xbd, [0x04])));
-    expect(ENERGY).toEqual({ 1: 4000, 2: 6500, 3: 9000, 4: 12000 });
+    expect(ENERGY).toEqual({ 1: 4000, 2: 6500, 3: 9000, 4: 12000, 5: 15000 });
   });
 
   it("packs row pixels LSB-first and uses the requested row offset", () => {

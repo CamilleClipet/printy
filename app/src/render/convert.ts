@@ -1,6 +1,6 @@
 import type { RenderedPrint, RenderSource } from "./types";
 
-export function rgbaToBits(data: Uint8ClampedArray, width: number, height: number, threshold: boolean): Uint8Array {
+export function rgbaToBits(data: Uint8ClampedArray, width: number, height: number, threshold: boolean, cutoff = 128): Uint8Array {
   const n = width * height;
   const gray = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -21,15 +21,15 @@ export function rgbaToBits(data: Uint8ClampedArray, width: number, height: numbe
       }
     }
   } else {
-    for (let i = 0; i < n; i++) bits[i] = gray[i] < 128 ? 1 : 0;
+    for (let i = 0; i < n; i++) bits[i] = gray[i] < cutoff ? 1 : 0;
   }
   return bits;
 }
 
 export function convertToBits(src: RenderSource): RenderedPrint {
-  const { canvas, threshold } = src;
+  const { canvas, threshold, cutoff } = src;
   const ctx = canvas.getContext("2d")!;
   const width = canvas.width;
   const { data } = ctx.getImageData(0, 0, width, canvas.height);
-  return { bits: rgbaToBits(data, width, canvas.height, threshold), height: canvas.height, width };
+  return { bits: rgbaToBits(data, width, canvas.height, threshold, cutoff), height: canvas.height, width };
 }
