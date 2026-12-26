@@ -23,4 +23,7 @@ export class ChooserCancelled extends Error {
 
 export type ShareResult = "shared" | "cancelled" | "unsupported";
 export type SaveFile = (blob: Blob, name: string) => Promise<void>;
+/** What happened after Save: "photos"/"files" = iOS "Save Image" / "Save to Files". */
+export type SaveOutcome = "photos" | "files" | "shared" | "downloaded" | "cancelled" | "failed";
+export type SaveImage = (blob: Blob, name: string) => Promise<SaveOutcome>;
 export type ShareFile = (blob: Blob, name: string) => Promise<ShareResult>;

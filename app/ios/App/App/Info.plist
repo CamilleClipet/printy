@@ -16,6 +16,10 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Printy uses the camera when you take a photo to print.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Printy saves your print previews to your photo library when you choose Save Image.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Printy uses Bluetooth to send your text and images to your thermal printer.</string>
 	<key>CFBundlePackageType</key>

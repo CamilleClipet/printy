@@ -10,9 +10,10 @@ import { addPadding, SPACING_LABELS, type Spacing } from "./render/padding";
 import { MAX_DARKNESS, type Darkness } from "./printer/protocol";
 import { isTextInk, TEXT_INK_HINTS, TEXT_INK_LABELS, TEXT_INKS, type TextInk } from "./render/textInk";
 import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESETS, printWidthDots } from "./printer/paper";
-import { saveOrShareImage } from "./platform";
+import { saveOrShareImage, type SaveOutcome } from "./platform";
 import { registerNativeBackDismiss } from "./platform/native/backDismissRegistry";
 import { hideNativeSplash } from "./platform/native/shell";
+import Toast from "./Toast";
 
 type Mode = "text" | "image" | "test";
 type FontOption = '"Helvetica Neue", Arial, sans-serif' | 'Georgia, "Times New Roman", serif' | 'Menlo, "Courier New", monospace';
@@ -33,6 +34,16 @@ const DEFAULT_DRAFT: Draft = {
   italic: false, underline: false, strike: false, align: "left", rotated: false, lineSpacing: 1,
   topSpace: "small", bottomSpace: "small", darkness: 4, mode: "text",
 };
+/** Message shown after Save. Downloads and cancels need none: the browser or the user already know. */
+const SAVE_FEEDBACK: Record<SaveOutcome, { text: string; error: boolean } | null> = {
+  photos: { text: "Saved to Photos.", error: false },
+  files: { text: "Saved to Files.", error: false },
+  shared: { text: "Image shared.", error: false },
+  downloaded: null,
+  cancelled: null,
+  failed: { text: "Couldn't save the image.", error: true },
+};
+
 const DRAFT_KEY = "printy-draft-v1";
 const PAPER_MM_KEY = "printy-paper-mm";
 const TEXT_INK_KEY = "printy-text-ink";
@@ -118,6 +129,7 @@ export default function App() {
   const [status, setStatus] = useState<{ state: PrinterStatus; label: string }>({ state: "", label: "Not connected" });
   const [message, setMessage] = useState("");
   const [messageError, setMessageError] = useState(false);
+  const [saveToast, setSaveToast] = useState<{ text: string; error: boolean; id: number } | null>(null);
   const [printing, setPrinting] = useState(false);
   const [paperMm, setPaperMm] = useState(readPaperMm);
   const [customPaper, setCustomPaper] = useState(() => !PAPER_PRESETS.some((preset) => preset === paperMm));
@@ -285,9 +297,12 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!current || !canvas) return;
     canvas.toBlob((blob) => {
-      if (!blob) { setMessage("Couldn't create the image."); setMessageError(true); return; }
+      if (!blob) { setSaveToast((current) => ({ text: "Couldn't create the image.", error: true, id: (current?.id ?? 0) + 1 })); return; }
       const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-      void saveOrShareImage(blob, `printy-${stamp}.png`);
+      void saveOrShareImage(blob, `printy-${stamp}.png`).then((outcome) => {
+        const feedback = SAVE_FEEDBACK[outcome];
+        if (feedback) setSaveToast((current) => ({ text: feedback.text, error: feedback.error, id: (current?.id ?? 0) + 1 }));
+      });
     }, "image/png");
   };
 
@@ -410,6 +425,8 @@ export default function App() {
           {mode !== "test" && <button className="btn secondary" id="saveBtn" disabled={!current} onClick={save}>Save</button>}
         </div>
       </div>
+
+      {saveToast && <Toast key={saveToast.id} message={saveToast.text} error={saveToast.error} onDone={() => setSaveToast(null)} />}
 
       {fullScreen && <div className="preview-overlay" role="dialog" aria-modal="true" aria-label="Full-screen print preview" onClick={(event) => { if (event.target === event.currentTarget) setFullScreen(false); }}>
         <div className="preview-dialog">

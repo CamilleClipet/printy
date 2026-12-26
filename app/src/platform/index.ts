@@ -1,6 +1,9 @@
 import { Capacitor } from "@capacitor/core";
 import { printerTransport as webPrinterTransport } from "./web/bluetooth";
 import { printerTransport as nativePrinterTransport } from "./native/bluetooth";
+import * as webFiles from "./web/files";
+import * as nativeFiles from "./native/files";
+import type { SaveFile, SaveImage, ShareFile } from "./types";
 
 export const isNativePlatform = Capacitor.isNativePlatform();
 export const printerTransport = isNativePlatform ? nativePrinterTransport : webPrinterTransport;
@@ -17,6 +20,9 @@ export async function keepAwake(on: boolean): Promise<void> {
   }
 }
 
-export { saveFile, shareFile, saveOrShareImage } from "./web/files";
+const files = isNativePlatform ? nativeFiles : webFiles;
+export const saveFile: SaveFile = files.saveFile;
+export const shareFile: ShareFile = files.shareFile;
+export const saveOrShareImage: SaveImage = files.saveOrShareImage;
 export { ChooserCancelled } from "./types";
-export type { PrinterTransport, TransportHooks, SaveFile, ShareFile, ShareResult } from "./types";
+export type { PrinterTransport, TransportHooks, SaveFile, SaveImage, SaveOutcome, ShareFile, ShareResult } from "./types";
