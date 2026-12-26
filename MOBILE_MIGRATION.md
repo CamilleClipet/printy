@@ -196,10 +196,13 @@ Start the Google Play closed test (see Phase 5) as soon as this phase works.
 Print Pak's first Phase 3 attempt (share + Preferences + deep links in one go) froze the iOS app and was reverted.
 Do each step on its own, build, test on a real iPhone, then commit.
 
-Status: **step 1 (Save) done** on branch `mobile_migration_phase3` (`@capacitor/filesystem` and `@capacitor/share` 8). Lint, typecheck, 60 tests,
-web build, `./gradlew assembleDebug` and the iOS simulator build are green. Save Image, Files and Messages checked on a real iPhone.
-After Save, a centered toast (`Toast.tsx`, 1 s) says "Saved to Photos.", "Saved to Files." or "Image shared." (from the iOS `activityType`;
-Android only reports the chosen app, so it always says "Image shared."). Cancel shows nothing. Still to do: steps 2 (Import) and 3 (Storage).
+Status: **done** on branch `mobile_migration_phase3` (`@capacitor/filesystem` and `@capacitor/share` 8). Lint, typecheck, 60 tests,
+web build, `./gradlew assembleDebug` and the iOS simulator build are green. Checked on a real iPhone and Android.
+- Step 1 (Save): Save Image, Files and Messages work. After Save, a centered toast (`Toast.tsx`, 1 s) says "Saved to Photos.", "Saved to Files."
+  or "Image shared." (from the iOS `activityType`; Android only reports the chosen app, so it always says "Image shared."). Cancel shows nothing.
+- Step 2 (Import): the existing `<input type=file>` is good enough on both platforms (JPEG, HEIC, PNG, big photos, EXIF rotation), so no
+  `@capacitor/camera`. `NSCameraUsageDescription` added for the iOS "Take Photo" option.
+- Step 3 (Storage): no change. The draft, paper width and last image survive an app kill.
 
 Steps
 1. **Save** (`platform/native/files.ts`): `npm i @capacitor/filesystem @capacitor/share`. Write the PNG to `Directory.Cache` (base64),
