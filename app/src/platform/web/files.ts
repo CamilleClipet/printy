@@ -1,4 +1,4 @@
-import type { ShareResult } from "../types";
+import type { SaveOutcome, ShareResult } from "../types";
 
 export async function saveFile(blob: Blob, name: string): Promise<void> {
   const url = URL.createObjectURL(blob);
@@ -22,10 +22,11 @@ export async function shareFile(blob: Blob, name: string): Promise<ShareResult> 
   }
 }
 
-export async function saveOrShareImage(blob: Blob, name: string): Promise<void> {
+export async function saveOrShareImage(blob: Blob, name: string): Promise<SaveOutcome> {
   if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) {
     const result = await shareFile(blob, name);
-    if (result !== "unsupported") return;
+    if (result !== "unsupported") return result;
   }
   await saveFile(blob, name);
+  return "downloaded";
 }
