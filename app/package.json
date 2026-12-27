@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "licenses": "node scripts/gen-licenses.mjs",
+    "bump": "node scripts/bump-version.mjs",
+    "build": "npm run licenses && tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "vitest run",

@@ -65,8 +65,7 @@ npm run preview   # serve the built version on https://localhost:4173
 
 The same code is also packaged as an iOS and an Android app with
 [Capacitor](https://capacitorjs.com/). The native projects live in
-`app/ios/` and `app/android/`. Native Bluetooth printing comes in Phase 2
-of the migration; until then the apps are for layout and keyboard testing. Plan and known issues:
+`app/ios/` and `app/android/`. The apps print over native Bluetooth. Plan and known issues:
 `MOBILE_MIGRATION.md`.
 
 ### One-time setup
@@ -190,6 +189,24 @@ set it yourself: `CAP_SERVER_HOST=192.168.1.20 npm run cap:live:ios`.
 Run `npm run cap:sync` and ▶ afterwards to go back to a normal build, which
 doesn't need the Mac.
 
+### Releasing
+
+1. From `app/`, run `npm run bump` to increment the build number, or
+   `npm run bump -- 1.1.0` to set a new app version. Commit the version changes.
+2. Run `npm run cap:sync` to build and sync the native projects.
+3. **iOS:** in Xcode, select **Any iOS Device (arm64)**, then **Product →
+   Archive → Distribute App → App Store Connect → Upload**. Use automatic
+   signing. After processing, the build appears in TestFlight.
+4. **Android:** in Android Studio, choose **Build → Generate Signed App
+   Bundle/APK → Android App Bundle**. Create an upload keystore once; keep the
+   `.jks` file and passwords outside the repo with a backup, and enroll in Play
+   App Signing. Choose the **release** variant, then upload the `.aab` from
+   `app/android/app/release/` in Play Console under **Testing → Internal/Closed
+   → Create release**.
+
+CI only builds unsigned apps to catch breakage; signing and store uploads are
+manual.
+
 ### Icons and splash screen
 
 Sources are in `app/assets/` (`icon-only.png`, `icon-foreground.png`,
@@ -210,7 +227,7 @@ npm run typecheck    # type-check without building
 npm run lint         # ESLint (TypeScript, React hooks, unhandled promises)
 ```
 
-CI runs lint, typecheck, tests and the production build on every push and pull request.
+CI runs lint, typecheck, tests and the production build, then unsigned Android and iOS release builds, on every pull request and push to `main`.
 
 ## Project structure
 

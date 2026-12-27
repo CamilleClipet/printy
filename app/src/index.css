@@ -235,6 +235,9 @@ body.typing main { padding-bottom: 50vh; }
 @media (max-width: 400px) { #statusText { display: none; } }
 @media (max-width: 360px) { .paper-width-row { margin-right: 16px; margin-left: 16px; } .slot { padding-right: 16px; padding-left: 16px; } .preview-expand { right: 24px; } }
 .settings-paper-width { margin-bottom: 22px; }
+.settings-legal-links { display: flex; justify-content: center; align-items: center; gap: 9px; padding: 5px 0 2px; color: var(--muted); font-size: 13px; }
+.settings-legal-links a { color: inherit; text-decoration: none; text-underline-offset: 3px; }
+.settings-legal-links a:hover, .settings-legal-links a:focus-visible { color: var(--ink); text-decoration: underline; }
 .image-actions { display: grid; gap: 10px; }
 .discard-image { width: 100%; padding: 12px 18px; }
 .bar-inner.no-save { grid-template-columns: auto 1fr; }
