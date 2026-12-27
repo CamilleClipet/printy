@@ -13,6 +13,7 @@ import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESE
 import { saveOrShareImage, type SaveOutcome } from "./platform";
 import { registerNativeBackDismiss } from "./platform/native/backDismissRegistry";
 import { hideNativeSplash } from "./platform/native/shell";
+import { externalLinkTarget, LICENSES_URL, PRIVACY_URL, SUPPORT_URL } from "./platform/links";
 import Toast from "./Toast";
 
 type Mode = "text" | "image" | "test";
@@ -385,6 +386,13 @@ export default function App() {
               </select>
               <p className="test-strip-hint" id="textInkHint">{TEXT_INK_HINTS[textInk]} Applies to text only, not images.</p>
             </div>
+            <nav className="settings-legal-links" aria-label="About Printy">
+              <a href={PRIVACY_URL} target={externalLinkTarget} rel="noopener noreferrer">Privacy</a>
+              <span aria-hidden="true">·</span>
+              <a href={SUPPORT_URL} target={externalLinkTarget} rel="noopener noreferrer">Support</a>
+              <span aria-hidden="true">·</span>
+              <a href={LICENSES_URL} target={externalLinkTarget} rel="noopener noreferrer">Licenses</a>
+            </nav>
           </div>
 
           <div id="textPanel" hidden={mode !== "text"}>
