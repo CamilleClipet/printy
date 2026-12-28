@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "react";
 import { Printer, type PrinterStatus } from "./printer/bluetooth";
 import { convertToBits } from "./render/convert";
 import { renderImage } from "./render/renderImage";
@@ -10,7 +10,7 @@ import { addPadding, SPACING_LABELS, type Spacing } from "./render/padding";
 import { MAX_DARKNESS, type Darkness } from "./printer/protocol";
 import { isTextInk, TEXT_INK_HINTS, TEXT_INK_LABELS, TEXT_INKS, type TextInk } from "./render/textInk";
 import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESETS, printWidthDots } from "./printer/paper";
-import { saveOrShareImage, type SaveOutcome } from "./platform";
+import { isNativePlatform, saveOrShareImage, type SaveOutcome } from "./platform";
 import { registerNativeBackDismiss } from "./platform/native/backDismissRegistry";
 import { hideNativeSplash } from "./platform/native/shell";
 import { externalLinkTarget, LICENSES_URL, PRIVACY_URL, SUPPORT_URL } from "./platform/links";
@@ -35,7 +35,7 @@ const DEFAULT_DRAFT: Draft = {
   italic: false, underline: false, strike: false, align: "left", rotated: false, lineSpacing: 1,
   topSpace: "small", bottomSpace: "small", darkness: 4, mode: "text",
 };
-/** Message shown after Save. Downloads and cancels need none: the browser or the user already know. */
+/** Message shown after saving or sharing. Downloads and cancels need none: the browser or the user already know. */
 const SAVE_FEEDBACK: Record<SaveOutcome, { text: string; error: boolean } | null> = {
   photos: { text: "Saved to Photos.", error: false },
   files: { text: "Saved to Files.", error: false },
@@ -99,9 +99,11 @@ function readPaperMm(): number {
 }
 
 export default function App() {
+  const [shareButton] = useState(() => isNativePlatform || (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const pendingScrollToBottom = useRef(false);
   const draft = useRef<Draft | null>(null);
   if (!draft.current) draft.current = readDraft();
@@ -136,6 +138,32 @@ export default function App() {
   const [customPaper, setCustomPaper] = useState(() => !PAPER_PRESETS.some((preset) => preset === paperMm));
   const [customPaperInput, setCustomPaperInput] = useState(String(paperMm));
   const width = printWidthDots(paperMm);
+
+  useLayoutEffect(() => {
+    const textarea = textAreaRef.current;
+    if (!textarea) return;
+    const resize = () => {
+      textarea.style.height = "auto";
+      const style = window.getComputedStyle(textarea);
+      const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+      const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+      const border = Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
+      const maxHeight = lineHeight * 10 + padding + border;
+      const contentHeight = textarea.scrollHeight + border;
+      textarea.style.height = `${Math.max(120, Math.min(contentHeight, maxHeight))}px`;
+      textarea.style.overflowY = contentHeight > maxHeight ? "auto" : "hidden";
+      if (document.activeElement === textarea && document.body.classList.contains("typing")) {
+        requestAnimationFrame(() => {
+          const visibleBottom = (window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight) - 12;
+          const overflow = textarea.getBoundingClientRect().bottom - visibleBottom;
+          if (overflow > 0) window.scrollBy({ top: overflow, behavior: "smooth" });
+        });
+      }
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [text, font, size, mode]);
 
   useEffect(() => {
     try { localStorage.setItem(TEXT_INK_KEY, JSON.stringify(textInk)); }
@@ -409,8 +437,10 @@ export default function App() {
             <FormatToolbar bold={bold} italic={italic} underline={underline} strike={strike} align={align} rotated={rotated} size={size} onSize={setSize} lineSpacing={lineSpacing} onBold={() => setBold(!bold)} onItalic={() => setItalic(!italic)} onUnderline={() => setUnderline(!underline)} onStrike={() => setStrike(!strike)} onAlign={setAlign} onRotate={() => setRotated(!rotated)} onLineSpacing={setLineSpacing} />
             {actualSize !== null && actualSize < size && <p className="shrink-hint">Shrunk to {actualSize}px to fit the paper width.</p>}
             <div className="text-wrap">
-              <textarea id="text" aria-label="Text to print" placeholder="Type something to print…" value={text} onChange={updateText} onFocus={revealTextarea} onBlur={() => document.body.classList.remove("typing")} />
-              {text && <button type="button" className="clear-text" aria-label="Clear all text" title="Clear all text" onClick={() => { if (text.length < 40 || confirm("Clear all text?")) setText(""); }}>Clear</button>}
+              <textarea ref={textAreaRef} id="text" aria-label="Text to print" placeholder="Type something to print…" value={text} onChange={updateText} onFocus={revealTextarea} onBlur={() => document.body.classList.remove("typing")} />
+              <div className="clear-text-row">
+                {text && <button type="button" className="clear-text" aria-label="Clear all text" title="Clear all text" onClick={() => { if (text.length < 40 || confirm("Clear all text?")) setText(""); }}>Clear</button>}
+              </div>
             </div>
           </div>
 
@@ -419,7 +449,7 @@ export default function App() {
               <label className="file">{image ? "Change image" : "Choose image"}<input type="file" id="file" accept="image/*" onChange={chooseImage} /></label>
               {image && <button type="button" className="btn secondary discard-image" onClick={removeImage}>Remove image</button>}
             </div>
-            <p style={{ margin: "10px 0 0", color: "var(--muted)", fontSize: 15 }}>Prints in pure black and white. For crisp results, use an image already dithered at {width} pixels wide.</p>
+            <p style={{ margin: "10px 0 0", color: "var(--muted)", fontSize: 15 }}>Photos are adjusted and dithered for your thermal printer.</p>
           </div>
 
         </section>
@@ -430,7 +460,7 @@ export default function App() {
         <div className={`bar-inner${mode === "test" ? " no-save" : ""}`}>
           <button className="btn secondary" id="connectBtn" onClick={connect}>{connected ? "Disconnect" : "Connect"}</button>
           <button className="btn primary" id="printBtn" disabled={!connected || !current || printing} onClick={() => void print()}>Print</button>
-          {mode !== "test" && <button className="btn secondary" id="saveBtn" disabled={!current} onClick={save}>Save</button>}
+          {mode !== "test" && <button className={`btn secondary${shareButton ? " share-action" : ""}`} id="saveBtn" aria-label={shareButton ? "Share" : undefined} title={shareButton ? "Share" : undefined} disabled={!current} onClick={save}>{shareButton ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m0 0 4 4m-4-4L8 7M5 11v9h14v-9" /></svg> : "Save"}</button>}
         </div>
       </div>
 
