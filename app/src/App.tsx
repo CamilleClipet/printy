@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "react";
 import { Printer, type PrinterStatus } from "./printer/bluetooth";
 import { convertToBits } from "./render/convert";
 import { renderImage } from "./render/renderImage";
@@ -10,13 +10,13 @@ import { addPadding, SPACING_LABELS, type Spacing } from "./render/padding";
 import { MAX_DARKNESS, type Darkness } from "./printer/protocol";
 import { isTextInk, TEXT_INK_HINTS, TEXT_INK_LABELS, TEXT_INKS, type TextInk } from "./render/textInk";
 import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESETS, printWidthDots } from "./printer/paper";
-import { saveOrShareImage, type SaveOutcome } from "./platform";
+import { isNativePlatform, saveOrShareImage, type SaveOutcome } from "./platform";
 import { registerNativeBackDismiss } from "./platform/native/backDismissRegistry";
 import { hideNativeSplash } from "./platform/native/shell";
 import { externalLinkTarget, LICENSES_URL, PRIVACY_URL, SUPPORT_URL } from "./platform/links";
 import Toast from "./Toast";
 
-type Mode = "text" | "image" | "test";
+type Mode = "text" | "image" | "settings";
 type FontOption = '"Helvetica Neue", Arial, sans-serif' | 'Georgia, "Times New Roman", serif' | 'Menlo, "Courier New", monospace';
 type Align = "left" | "center" | "right";
 const FONT_SIZES = [20, 22, 24, 26, 28, 30] as const;
@@ -35,7 +35,7 @@ const DEFAULT_DRAFT: Draft = {
   italic: false, underline: false, strike: false, align: "left", rotated: false, lineSpacing: 1,
   topSpace: "small", bottomSpace: "small", darkness: 4, mode: "text",
 };
-/** Message shown after Save. Downloads and cancels need none: the browser or the user already know. */
+/** Message shown after saving or sharing. Downloads and cancels need none: the browser or the user already know. */
 const SAVE_FEEDBACK: Record<SaveOutcome, { text: string; error: boolean } | null> = {
   photos: { text: "Saved to Photos.", error: false },
   files: { text: "Saved to Files.", error: false },
@@ -79,7 +79,7 @@ function readDraft(): Draft {
       topSpace: isSpacing(saved.topSpace) ? saved.topSpace : DEFAULT_DRAFT.topSpace,
       bottomSpace: isSpacing(saved.bottomSpace) ? saved.bottomSpace : DEFAULT_DRAFT.bottomSpace,
       darkness: typeof saved.darkness === "number" && Number.isInteger(saved.darkness) && saved.darkness >= 1 && saved.darkness <= MAX_DARKNESS ? saved.darkness as Darkness : DEFAULT_DRAFT.darkness,
-      mode: saved.mode === "text" || saved.mode === "image" || saved.mode === "test" ? saved.mode : DEFAULT_DRAFT.mode,
+      mode: saved.mode === "text" || saved.mode === "image" || saved.mode === "settings" ? saved.mode : DEFAULT_DRAFT.mode,
     };
   } catch {
     return DEFAULT_DRAFT;
@@ -99,9 +99,12 @@ function readPaperMm(): number {
 }
 
 export default function App() {
+  const [shareButton] = useState(() => isNativePlatform || (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches));
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const testCanvasRef = useRef<HTMLCanvasElement>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const pendingScrollToBottom = useRef(false);
   const draft = useRef<Draft | null>(null);
   if (!draft.current) draft.current = readDraft();
@@ -121,6 +124,8 @@ export default function App() {
   const [topSpace, setTopSpace] = useState<Spacing>(initial.topSpace);
   const [bottomSpace, setBottomSpace] = useState<Spacing>(initial.bottomSpace);
   const [fullScreen, setFullScreen] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
+  const [testStripOpen, setTestStripOpen] = useState(false);
   const [darkness, setDarkness] = useState<Darkness>(initial.darkness);
   const [textInk, setTextInk] = useState<TextInk>(readTextInk);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -136,6 +141,32 @@ export default function App() {
   const [customPaper, setCustomPaper] = useState(() => !PAPER_PRESETS.some((preset) => preset === paperMm));
   const [customPaperInput, setCustomPaperInput] = useState(String(paperMm));
   const width = printWidthDots(paperMm);
+
+  useLayoutEffect(() => {
+    const textarea = textAreaRef.current;
+    if (!textarea) return;
+    const resize = () => {
+      textarea.style.height = "auto";
+      const style = window.getComputedStyle(textarea);
+      const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+      const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+      const border = Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
+      const maxHeight = lineHeight * 10 + padding + border;
+      const contentHeight = textarea.scrollHeight + border;
+      textarea.style.height = `${Math.max(120, Math.min(contentHeight, maxHeight))}px`;
+      textarea.style.overflowY = contentHeight > maxHeight ? "auto" : "hidden";
+      if (document.activeElement === textarea && document.body.classList.contains("typing")) {
+        requestAnimationFrame(() => {
+          const visibleBottom = (window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight) - 12;
+          const overflow = textarea.getBoundingClientRect().bottom - visibleBottom;
+          if (overflow > 0) window.scrollBy({ top: overflow, behavior: "smooth" });
+        });
+      }
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [text, font, size, mode]);
 
   useEffect(() => {
     try { localStorage.setItem(TEXT_INK_KEY, JSON.stringify(textInk)); }
@@ -187,6 +218,24 @@ export default function App() {
     };
   }, [fullScreen]);
 
+  useEffect(() => {
+    if (!formatOpen && !testStripOpen) return;
+    const close = () => {
+      setFormatOpen(false);
+      setTestStripOpen(false);
+      return true;
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const unregister = registerNativeBackDismiss(testStripOpen ? 30 : 25, close); // format sheet can sit above the full-screen preview (20)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unregister();
+    };
+  }, [formatOpen, testStripOpen]);
+
   useEffect(() => hideNativeSplash(), []);
 
   if (!printerRef.current) {
@@ -202,9 +251,9 @@ export default function App() {
       ? renderText({ text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, width, ink: textInk })
       : null;
     setActualSize(textSource?.size ?? null);
-    const rawSource = mode === "text" ? textSource : mode === "image" ? renderImage(image, width) : renderTest(darkness, width);
-    const src = rawSource && mode !== "test" ? addPadding(rawSource, topSpace, bottomSpace) : rawSource;
-    const canvas = canvasRef.current;
+    const rawSource = testStripOpen ? renderTest(darkness, width) : mode === "text" ? textSource : mode === "image" ? renderImage(image, width) : null;
+    const src = rawSource && !testStripOpen ? addPadding(rawSource, topSpace, bottomSpace) : rawSource;
+    const canvas = testStripOpen ? testCanvasRef.current : canvasRef.current;
     if (!src) {
       setCurrent(null);
       if (canvas) canvas.height = 1;
@@ -235,17 +284,17 @@ export default function App() {
         if (paper) paper.scrollTop = paper.scrollHeight;
       });
     }
-  }, [mode, text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, darkness, image, topSpace, bottomSpace, width, textInk]);
+  }, [mode, testStripOpen, text, size, bold, italic, underline, strike, font, align, rotated, lineSpacing, darkness, image, topSpace, bottomSpace, width, textInk]);
 
   useEffect(() => {
     if (!fullScreen) return;
     const fullCanvas = fullCanvasRef.current;
-    const preview = canvasRef.current;
+    const preview = testStripOpen ? testCanvasRef.current : canvasRef.current;
     if (!fullCanvas || !preview) return;
     fullCanvas.width = preview.width;
     fullCanvas.height = preview.height;
     fullCanvas.getContext("2d")?.drawImage(preview, 0, 0);
-  }, [fullScreen]);
+  }, [fullScreen, testStripOpen]);
 
   useEffect(() => () => {
     if (image?.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
@@ -324,42 +373,27 @@ export default function App() {
 
   return (
     <>
-      <main>
+      <main className={`${testStripOpen ? "test-strip-background" : ""}${mode === "settings" ? " settings-mode" : ""}`}>
         <header>
           <div className="title-group">
             <h1>Printy</h1>
             <div className="mode-tabs" role="tablist" aria-label="Mode">
               <button role="tab" aria-selected={mode === "text"} aria-label="Text" title="Text" onClick={() => setMode("text")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg></button>
               <button role="tab" aria-selected={mode === "image"} aria-label="Image" title="Image" onClick={() => setMode("image")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9.5" r="1.8" /><path d="m21 16-5-5-9 9" /></svg></button>
-              <button role="tab" aria-selected={mode === "test"} aria-label="Settings" title="Settings" onClick={() => setMode("test")}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg></button>
+              <button role="tab" aria-selected={mode === "settings"} aria-label="Settings" title="Settings" onClick={() => setMode("settings")}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg></button>
             </div>
           </div>
           <div className="status" title={status.label}><span className={`led ${status.state}`} id="led"></span><span id="statusText">{status.label}</span></div>
         </header>
 
-          <div className="paper-width-control settings-paper-width" hidden={mode !== "test"}>
-            <span className="paper-width-label" id="paperWidthLabel">Paper width</span>
-            <div className="segments paper-width-segments" role="group" aria-labelledby="paperWidthLabel">
-              {PAPER_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={!customPaper && paperMm === preset} onClick={() => choosePaperPreset(preset)}>{preset} mm</button>)}
-              <button type="button" aria-pressed={customPaper} onClick={chooseCustomPaper}>Custom</button>
-            </div>
-            {customPaper && <div className="custom-paper-input">
-              <label htmlFor="customPaperMm">Custom width (mm)</label>
-              <input id="customPaperMm" type="number" min={MIN_PAPER_MM} max={MAX_PAPER_MM} step="1" value={customPaperInput} onChange={(event) => setCustomPaperInput(event.target.value)} onBlur={commitCustomPaper} onKeyDown={(event) => { if (event.key === "Enter") { commitCustomPaper(); event.currentTarget.blur(); } }} />
-            </div>}
-            <p className="paper-width-hint">Prints {width} dots wide ({width / 8} mm printable).</p>
-            <p className="paper-width-note"><span aria-hidden="true">⚠</span> Must match your printer’s print head. A wrong width can print garbled output.</p>
-          </div>
-
-        <div className="paper-preview">
-          {mode === "test" && <div className="paper-width-row"><span className="paper-width-label">Test strip</span></div>}
-          <div className="paper-width-row" hidden={mode === "test"}>
-            <button className="paper-width-chip" type="button" aria-label={`Paper width ${paperMm} mm, change in settings`} title="Change paper width" onClick={() => setMode("test")}>
+        <div className="paper-preview" hidden={mode === "settings" || testStripOpen}>
+          <div className="paper-width-row">
+            <button className="paper-width-chip" type="button" aria-label={`Paper width ${paperMm} mm, change in settings`} title="Change paper width" onClick={() => setMode("settings")}>
               <span>{paperMm} mm</span>
             </button>
           </div>
           <div className="slot">
-            {mode !== "test" && <button className="preview-expand" aria-label="Full-screen preview" title="Full-screen preview" onClick={() => setFullScreen(true)}>
+            {mode !== "settings" && !testStripOpen && <button className="preview-expand" aria-label="Full-screen preview" title="Full-screen preview" onClick={() => setFullScreen(true)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" /></svg>
             </button>}
             <div className={`paper${mode === "text" || mode === "image" ? " paper-clickable" : ""}`} ref={paperRef} onClick={mode === "text" || mode === "image" ? scrollToEditor : undefined}>
@@ -371,68 +405,89 @@ export default function App() {
 
         <section className="controls">
 
-          <div id="settingsPanel" hidden={mode !== "test"}>
-            <div className="test-strip-control">
-              <div className="range">
-                <div className="range-head"><span>Darkness</span><span id="darkVal">{darkness}</span></div>
-                <input type="range" id="dark" min="1" max={MAX_DARKNESS} value={darkness} step="1" onChange={(event) => setDarkness(Number(event.target.value) as Darkness)} />
+          <div id="settingsPanel" hidden={mode !== "settings"}>
+            <h2 className="settings-title">Printer settings</h2>
+            <div className="paper-settings-card">
+              <div className="setting-row">
+                <div className="row-title">Paper width</div>
+                <div className="segments paper-width-segments" role="group" aria-label="Paper width">
+                  {PAPER_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={!customPaper && paperMm === preset} onClick={() => choosePaperPreset(preset)}>{preset} mm</button>)}
+                  <button type="button" aria-pressed={customPaper} onClick={chooseCustomPaper}>Custom</button>
+                </div>
+                <p className="hint">Printable area: {width / 8} mm · {width} dots wide.</p>
+                {customPaper && <div className="custom-paper-input"><label htmlFor="customPaperMm">Custom width (mm)</label><input id="customPaperMm" type="number" min={MIN_PAPER_MM} max={MAX_PAPER_MM} step="1" value={customPaperInput} onChange={(event) => setCustomPaperInput(event.target.value)} onBlur={commitCustomPaper} onKeyDown={(event) => { if (event.key === "Enter") { commitCustomPaper(); event.currentTarget.blur(); } }} /></div>}
+                <div className="warning">⚠ Match this to the printer’s print head.</div>
               </div>
-              <p className="test-strip-hint">Test strip prints 11 bands from 0% (white) to 100% (black). Compare a few strips to find the darkness that looks best.</p>
+              <div className="setting-row">
+                <div className="row-title">Darkness <small>{darkness} / {MAX_DARKNESS}</small></div>
+                <div className="range-line"><span className="small-muted">Light</span><input type="range" min="1" max={MAX_DARKNESS} value={darkness} step="1" aria-label="Darkness" onChange={(event) => setDarkness(Number(event.target.value) as Darkness)} /><span className="small-muted">Dark</span></div>
+                <p className="hint">Use a test strip to find a clean, readable result.</p>
+              </div>
+              <div className="setting-row">
+                <div className="row-title">Small text</div>
+                <div className="segments ink-segments" role="group" aria-label="Small text ink">{TEXT_INKS.map((ink) => <button key={ink} type="button" aria-pressed={textInk === ink} onClick={() => setTextInk(ink)}>{TEXT_INK_LABELS[ink]}</button>)}</div>
+                <p className="hint">{TEXT_INK_HINTS[textInk]} Applies to text only, not photos.</p>
+              </div>
             </div>
-            <div className="test-strip-control">
-              <label htmlFor="textInk">Small text</label>
-              <select id="textInk" value={textInk} aria-describedby="textInkHint" onChange={(event) => setTextInk(event.target.value as TextInk)}>
-                {TEXT_INKS.map((ink) => <option key={ink} value={ink}>{TEXT_INK_LABELS[ink]}</option>)}
-              </select>
-              <p className="test-strip-hint" id="textInkHint">{TEXT_INK_HINTS[textInk]} Applies to text only, not images.</p>
-            </div>
+            <button type="button" className="test-strip-launch" onClick={() => setTestStripOpen(true)}>Print a test strip <span aria-hidden="true">→</span></button>
             <nav className="settings-legal-links" aria-label="About Printy">
-              <a href={PRIVACY_URL} target={externalLinkTarget} rel="noopener noreferrer">Privacy</a>
-              <span aria-hidden="true">·</span>
-              <a href={SUPPORT_URL} target={externalLinkTarget} rel="noopener noreferrer">Support</a>
-              <span aria-hidden="true">·</span>
+              <a href={PRIVACY_URL} target={externalLinkTarget} rel="noopener noreferrer">Privacy</a><span aria-hidden="true">·</span>
+              <a href={SUPPORT_URL} target={externalLinkTarget} rel="noopener noreferrer">Support</a><span aria-hidden="true">·</span>
               <a href={LICENSES_URL} target={externalLinkTarget} rel="noopener noreferrer">Licenses</a>
             </nav>
           </div>
 
           <div id="textPanel" hidden={mode !== "text"}>
-            <div>
-              <div>
-                <label htmlFor="font">Font</label>
-                <select id="font" value={font} onChange={(event) => setFont(event.target.value as FontOption)}>
-                  <option value='"Helvetica Neue", Arial, sans-serif'>Sans</option>
-                  <option value='Georgia, "Times New Roman", serif'>Serif</option>
-                  <option value='Menlo, "Courier New", monospace'>Mono</option>
-                </select>
+            <div className="text-wrap">
+              <textarea ref={textAreaRef} id="text" aria-label="Text to print" placeholder="Type something to print…" value={text} onChange={updateText} onFocus={revealTextarea} onBlur={() => document.body.classList.remove("typing")} />
+              <div className="clear-text-row">
+                {text && <button type="button" className="clear-text" aria-label="Clear all text" title="Clear all text" onClick={() => { if (text.length < 40 || confirm("Clear all text?")) setText(""); }}>Clear</button>}
               </div>
             </div>
-            <FormatToolbar bold={bold} italic={italic} underline={underline} strike={strike} align={align} rotated={rotated} size={size} onSize={setSize} lineSpacing={lineSpacing} onBold={() => setBold(!bold)} onItalic={() => setItalic(!italic)} onUnderline={() => setUnderline(!underline)} onStrike={() => setStrike(!strike)} onAlign={setAlign} onRotate={() => setRotated(!rotated)} onLineSpacing={setLineSpacing} />
+          <FormatToolbar font={font} onFont={setFont} bold={bold} italic={italic} underline={underline} strike={strike} align={align} size={size} onSize={setSize} lineSpacing={lineSpacing} onBold={() => setBold(!bold)} onItalic={() => setItalic(!italic)} onUnderline={() => setUnderline(!underline)} onStrike={() => setStrike(!strike)} onAlign={setAlign} onLineSpacing={setLineSpacing} onMore={() => setFormatOpen(true)} />
             {actualSize !== null && actualSize < size && <p className="shrink-hint">Shrunk to {actualSize}px to fit the paper width.</p>}
-            <div className="text-wrap">
-              <textarea id="text" aria-label="Text to print" placeholder="Type something to print…" value={text} onChange={updateText} onFocus={revealTextarea} onBlur={() => document.body.classList.remove("typing")} />
-              {text && <button type="button" className="clear-text" aria-label="Clear all text" title="Clear all text" onClick={() => { if (text.length < 40 || confirm("Clear all text?")) setText(""); }}>Clear</button>}
-            </div>
           </div>
 
           <div id="imagePanel" hidden={mode !== "image"}>
             <div className="image-actions">
-              <label className="file">{image ? "Change image" : "Choose image"}<input type="file" id="file" accept="image/*" onChange={chooseImage} /></label>
+              <label className="file">{image ? "Change photo" : "Choose a photo"}<input type="file" id="file" accept="image/*" onChange={chooseImage} /></label>
               {image && <button type="button" className="btn secondary discard-image" onClick={removeImage}>Remove image</button>}
             </div>
-            <p style={{ margin: "10px 0 0", color: "var(--muted)", fontSize: 15 }}>Prints in pure black and white. For crisp results, use an image already dithered at {width} pixels wide.</p>
+            <div className="image-spacing-controls">
+              <SpacingControl label="Top space" value={topSpace} onChange={setTopSpace} />
+              <SpacingControl label="Bottom space" value={bottomSpace} onChange={setBottomSpace} />
+            </div>
           </div>
 
         </section>
         <p className={`msg${messageError ? " err" : ""}`} id="msg">{message}</p>
       </main>
 
-      <div className="bar">
-        <div className={`bar-inner${mode === "test" ? " no-save" : ""}`}>
+      <div className={`bar${testStripOpen ? " test-strip-bar" : ""}`} hidden={mode === "settings" && !testStripOpen}>
+        <div className={`bar-inner${testStripOpen ? " no-save" : ""}`}>
           <button className="btn secondary" id="connectBtn" onClick={connect}>{connected ? "Disconnect" : "Connect"}</button>
           <button className="btn primary" id="printBtn" disabled={!connected || !current || printing} onClick={() => void print()}>Print</button>
-          {mode !== "test" && <button className="btn secondary" id="saveBtn" disabled={!current} onClick={save}>Save</button>}
+          {!testStripOpen && <button className={`btn secondary${shareButton ? " share-action" : ""}`} id="saveBtn" aria-label={shareButton ? "Share" : undefined} title={shareButton ? "Share" : undefined} disabled={!current} onClick={save}>{shareButton ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m0 0 4 4m-4-4L8 7M5 11v9h14v-9" /></svg> : "Save"}</button>}
         </div>
       </div>
+
+      {testStripOpen && <div className="test-strip-screen" role="dialog" aria-modal="true" aria-label="Test strip">
+        <div className="preview-dialog-head">
+          <span>Test strip</span>
+          <button className="close-preview" aria-label="Close test strip" onClick={() => setTestStripOpen(false)}>×</button>
+        </div>
+        <div className="test-strip-paper"><canvas ref={testCanvasRef} className="test-strip-preview" width={width} height="1" /></div>
+        <div className="test-strip-darkness"><label htmlFor="testDarkness">Darkness</label><span>{darkness} / {MAX_DARKNESS}</span><input id="testDarkness" type="range" min="1" max={MAX_DARKNESS} value={darkness} step="1" onChange={(event) => setDarkness(Number(event.target.value) as Darkness)} /></div>
+      </div>}
+
+      {formatOpen && <div className="format-overlay" role="dialog" aria-modal="true" aria-label="More text formatting" onClick={(event) => { if (event.target === event.currentTarget) setFormatOpen(false); }}>
+        <section className="format-sheet">
+          <div className="format-sheet-head"><button className="format-close" type="button" aria-label="Close formatting options" onClick={() => setFormatOpen(false)}>×</button></div>
+          <div className="spacing-control rotate-control"><span className="spacing-label">Rotate</span><button type="button" className="format-rotate" aria-label="Rotate text 90 degrees" aria-pressed={rotated} onClick={() => setRotated(!rotated)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="10" height="10" rx="1.5" /><path d="M19 13V9a3 3 0 0 0-3-3h-4m0 0 2.5-2.5M12 6l2.5 2.5" /></svg></button></div>
+          <SpacingControl label="Top space" value={topSpace} onChange={setTopSpace} />
+          <SpacingControl label="Bottom space" value={bottomSpace} onChange={setBottomSpace} />
+        </section>
+      </div>}
 
       {saveToast && <Toast key={saveToast.id} message={saveToast.text} error={saveToast.error} onDone={() => setSaveToast(null)} />}
 
@@ -442,23 +497,23 @@ export default function App() {
             <span>Print preview</span>
             <button className="close-preview" aria-label="Close full-screen preview" onClick={() => setFullScreen(false)}>×</button>
           </div>
-          {mode === "text" && <FormatToolbar bold={bold} italic={italic} underline={underline} strike={strike} align={align} rotated={rotated} size={size} onSize={setSize} lineSpacing={lineSpacing} onBold={() => setBold(!bold)} onItalic={() => setItalic(!italic)} onUnderline={() => setUnderline(!underline)} onStrike={() => setStrike(!strike)} onAlign={setAlign} onRotate={() => setRotated(!rotated)} onLineSpacing={setLineSpacing} />}
+          {mode === "text" && <FormatToolbar font={font} onFont={setFont} bold={bold} italic={italic} underline={underline} strike={strike} align={align} size={size} onSize={setSize} lineSpacing={lineSpacing} onBold={() => setBold(!bold)} onItalic={() => setItalic(!italic)} onUnderline={() => setUnderline(!underline)} onStrike={() => setStrike(!strike)} onAlign={setAlign} onLineSpacing={setLineSpacing} onMore={() => setFormatOpen(true)} />}
           <div className="full-paper">{current ? <canvas ref={fullCanvasRef} className="full-preview" width={current.width} height="1" /> : <p className="empty">Nothing to preview yet.</p>}</div>
-          <SpacingControl label="Top space" value={topSpace} onChange={setTopSpace} />
-          <SpacingControl label="Bottom space" value={bottomSpace} onChange={setBottomSpace} />
         </div>
       </div>}
     </>
   );
 }
 
-function FormatToolbar({ size, onSize, bold, italic, underline, strike, align, rotated, lineSpacing, onBold, onItalic, onUnderline, onStrike, onAlign, onRotate, onLineSpacing }: {
+function FormatToolbar({ font, onFont, size, onSize, bold, italic, underline, strike, align, lineSpacing, onBold, onItalic, onUnderline, onStrike, onAlign, onLineSpacing, onMore }: {
+  font: FontOption; onFont: (font: FontOption) => void;
   size: number; onSize: (size: number) => void;
-  bold: boolean; italic: boolean; underline: boolean; strike: boolean; align: Align; rotated: boolean; lineSpacing: LineSpacing;
+  bold: boolean; italic: boolean; underline: boolean; strike: boolean; align: Align; lineSpacing: LineSpacing;
   onBold: () => void; onItalic: () => void; onUnderline: () => void; onStrike: () => void;
-  onAlign: (align: Align) => void; onRotate: () => void; onLineSpacing: (spacing: LineSpacing) => void;
+  onAlign: (align: Align) => void; onLineSpacing: (spacing: LineSpacing) => void;
+  onMore: () => void;
 }) {
-  const [openMenu, setOpenMenu] = useState<"size" | "align" | "spacing" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"font" | "size" | "align" | "spacing" | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!openMenu) return;
@@ -482,12 +537,18 @@ function FormatToolbar({ size, onSize, bold, italic, underline, strike, align, r
   }, [openMenu]);
 
   const alignIcon = <svg viewBox="0 0 24 24" aria-hidden="true"><path d={align === "left" ? "M4 6h16M4 10h10M4 14h16M4 18h10" : align === "center" ? "M4 6h16M7 10h10M4 14h16M7 18h10" : "M4 6h16M10 10h10M4 14h16M10 18h10"} /></svg>;
-  const toggle = (menu: "size" | "align" | "spacing") => setOpenMenu((current) => current === menu ? null : menu);
+  const toggle = (menu: "font" | "size" | "align" | "spacing") => setOpenMenu((current) => current === menu ? null : menu);
 
   return <div className="toolbar" role="toolbar" aria-label="Text formatting" ref={toolbarRef}>
+    <div className="toolbar-menu-wrap font-menu-wrap">
+      <button type="button" className="toolbar-menu-trigger font-trigger" aria-label="Font" title="Font" aria-haspopup="menu" aria-expanded={openMenu === "font"} onClick={() => toggle("font")}>Aa<svg className="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg></button>
+      {openMenu === "font" && <div className="toolbar-popover font-popover" role="menu" aria-label="Font">
+        {([{ label: "Sans", value: '"Helvetica Neue", Arial, sans-serif' }, { label: "Serif", value: 'Georgia, "Times New Roman", serif' }, { label: "Mono", value: 'Menlo, "Courier New", monospace' }] as { label: string; value: FontOption }[]).map((option) => <button key={option.label} type="button" role="menuitemradio" aria-checked={font === option.value} onClick={() => { onFont(option.value); setOpenMenu(null); }}><span style={{ fontFamily: option.value }}>Aa</span><span>{option.label}</span>{font === option.value && <span className="menu-check" aria-hidden="true">✓</span>}</button>)}
+      </div>}
+    </div>
     <div className="toolbar-menu-wrap">
-      <button type="button" className="toolbar-menu-trigger size-trigger" aria-label={`Font size: ${size}px`} aria-haspopup="menu" aria-expanded={openMenu === "size"} onClick={() => toggle("size")}><span className="size-value">{size}</span><svg className="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg></button>
-      {openMenu === "size" && <div className="toolbar-popover size-popover" role="menu" aria-label="Font size">{FONT_SIZES.map((option) => <button key={option} type="button" role="menuitemradio" aria-checked={size === option} onClick={() => { onSize(option); setOpenMenu(null); }}><span>{option}px</span>{size === option && <span className="menu-check" aria-hidden="true">✓</span>}</button>)}</div>}
+      <button type="button" className="toolbar-menu-trigger size-trigger" aria-label={`Font size ${size}`} title="Font size" aria-haspopup="menu" aria-expanded={openMenu === "size"} onClick={() => toggle("size")}><span className="size-value">{size}</span><svg className="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg></button>
+      {openMenu === "size" && <div className="toolbar-popover size-popover" role="menu" aria-label="Font size">{FONT_SIZES.map((option) => <button key={option} type="button" role="menuitemradio" aria-checked={size === option} onClick={() => { onSize(option); setOpenMenu(null); }}><span>{option}</span>{size === option && <span className="menu-check" aria-hidden="true">✓</span>}</button>)}</div>}
     </div>
     <span className="toolbar-divider" aria-hidden="true" />
     <button type="button" aria-label="Bold" aria-pressed={bold} onClick={onBold}><strong>B</strong></button>
@@ -503,7 +564,7 @@ function FormatToolbar({ size, onSize, bold, italic, underline, strike, align, r
       <button type="button" className="toolbar-menu-trigger" aria-label={`Line spacing: ${LINE_SPACING_LABELS[lineSpacing]}`} aria-haspopup="menu" aria-expanded={openMenu === "spacing"} onClick={() => toggle("spacing")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h12M8 12h12M8 19h12M4 8V4m0 0L2 6m2-2 2 2m-2 8v8m0 0-2-2m2 2 2-2" /></svg><svg className="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg></button>
       {openMenu === "spacing" && <div className="toolbar-popover spacing-popover" role="menu" aria-label="Line spacing">{LINE_SPACINGS.map((option) => <button key={option} type="button" role="menuitemradio" aria-checked={lineSpacing === option} onClick={() => { onLineSpacing(option); setOpenMenu(null); }}><span>{LINE_SPACING_LABELS[option]}</span>{lineSpacing === option && <span className="menu-check" aria-hidden="true">✓</span>}</button>)}</div>}
     </div>
-    <button type="button" aria-label="Rotate 90 degrees" aria-pressed={rotated} onClick={onRotate}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L4 8m0-5v5h5M4 13a8 8 0 0 0 14 5l2-2m0 5v-5h-5" /></svg></button>
+    <button type="button" className="toolbar-more" aria-label="More formatting options" title="More" onClick={onMore}>⋯</button>
   </div>;
 }
 
