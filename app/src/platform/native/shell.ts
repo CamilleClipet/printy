@@ -17,14 +17,13 @@ async function configureNativeShell(): Promise<void> {
     await App.addListener("backButton", () => {
       if (!dismissNativeOverlay()) void App.exitApp();
     });
-    // DEFAULT follows the system theme, like the CSS (prefers-color-scheme).
-    await SystemBars.setStyle({ style: SystemBarsStyle.Default, bar: SystemBarType.StatusBar });
+    await SystemBars.setStyle({ style: SystemBarsStyle.Dark, bar: SystemBarType.StatusBar });
   }
 
   if (platform === "ios") {
     const { StatusBar, Style } = await import("@capacitor/status-bar");
     await StatusBar.setOverlaysWebView({ overlay: true });
-    await StatusBar.setStyle({ style: Style.Default });
+    await StatusBar.setStyle({ style: Style.Dark });
   }
 }
 

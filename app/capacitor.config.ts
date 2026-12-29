@@ -7,13 +7,13 @@ const config: CapacitorConfig = {
   appId: 'fr.camilleclipet.printy',
   appName: 'Printy',
   webDir: 'dist',
-  backgroundColor: '#d9dee2',
+  backgroundColor: '#22272c',
   ios: {
     contentInset: 'never',
   },
   plugins: {
     SplashScreen: {
-      backgroundColor: '#d9dee2',
+      backgroundColor: '#22272c',
       launchAutoHide: false,
     },
     SystemBars: {
