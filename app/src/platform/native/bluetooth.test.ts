@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChooserCancelled } from "../types";
 
-type ScanCallback = (result: { device: { deviceId: string; name?: string }; localName?: string; uuids?: string[] }) => void;
+type ScanCallback = (result: { device: { deviceId: string; name?: string; uuids?: string[] }; localName?: string; uuids?: string[] }) => void;
 
 const ble = vi.hoisted(() => ({
   initialize: vi.fn(async () => {}),
@@ -38,7 +38,7 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: { getPlatform: () => platform.name, isNativePlatform: () => true },
 }));
 
-import { printerTransport } from "./bluetooth";
+import { isPrinterAdvertisement, printerTransport, scanForCandidates, toAdvertisement } from "./bluetooth";
 
 const SERVICE_ADV = "0000af30-0000-1000-8000-00805f9b34fb";
 const SERVICE = "0000ae30-0000-1000-8000-00805f9b34fb";
@@ -78,7 +78,7 @@ describe("native Bluetooth printer transport", () => {
     const notify = ble.startNotifications.mock.calls[0][3];
     notify(new DataView(Uint8Array.of(0x51, 0x78, 0xae).buffer));
     expect(h.onNotify).toHaveBeenCalledWith(Uint8Array.of(0x51, 0x78, 0xae));
-    expect(JSON.parse(localStorage.getItem("printer.lastDevice")!)).toEqual({ deviceId: "printer-id", name: "Cat Printer" });
+    expect(JSON.parse(localStorage.getItem("printer.lastDevice")!)).toEqual({ deviceId: "printer-id", name: "Cat Printer", driverId: "tiny" });
     expect(printerTransport.lastDeviceName?.()).toBe("Cat Printer");
   });
 
@@ -89,6 +89,13 @@ describe("native Bluetooth printer transport", () => {
     );
     await expect(printerTransport.connect(hooks())).resolves.toBe("X6h-1234");
     expect(ble.connect).toHaveBeenCalledWith("x6-id", expect.any(Function), expect.anything());
+  });
+
+  it("normalizes advertisements and matches through the driver registry", () => {
+    const result = { device: { deviceId: "id", name: "Device", uuids: [SERVICE_ADV.toUpperCase()] }, localName: "", uuids: [] };
+    expect(toAdvertisement(result)).toEqual({ name: "Device", serviceUuids: [SERVICE_ADV] });
+    expect(isPrinterAdvertisement(result)).toBe(true);
+    expect(isPrinterAdvertisement({ device: { deviceId: "id" }, localName: "Headphones" })).toBe(false);
   });
 
   it("writes copied bytes without response to TX and reports the MTU write limit", async () => {
@@ -142,6 +149,13 @@ describe("native Bluetooth printer transport", () => {
     expect(ble.requestLEScan).not.toHaveBeenCalled();
   });
 
+  it("reconnects from a legacy saved entry without a driver id", async () => {
+    localStorage.setItem("printer.lastDevice", JSON.stringify({ deviceId: "legacy-id", name: "X6 Legacy" }));
+    await expect(printerTransport.reconnect!(hooks())).resolves.toBe("X6 Legacy");
+    expect(ble.startNotifications).toHaveBeenCalledWith("legacy-id", SERVICE, RX, expect.any(Function));
+    expect(ble.requestLEScan).not.toHaveBeenCalled();
+  });
+
   it("falls back to a scan when the saved printer can't be reached", async () => {
     localStorage.setItem("printer.lastDevice", JSON.stringify({ deviceId: "saved-id", name: "X6 Saved" }));
     ble.connect.mockRejectedValueOnce(new Error("timeout"));
@@ -170,5 +184,57 @@ describe("native Bluetooth printer transport", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("connect still stops scanning at the first matching advertisement", async () => {
+    vi.useFakeTimers();
+    let callback: ScanCallback | undefined;
+    ble.requestLEScan.mockImplementation(async (_options, received) => { callback = received; });
+    try {
+      const connection = printerTransport.connect(hooks());
+      await vi.waitFor(() => expect(ble.requestLEScan).toHaveBeenCalledOnce());
+      callback?.({ device: { deviceId: "first", name: "X6 First" } });
+      await expect(connection).resolves.toBe("X6 First");
+      expect(ble.connect).toHaveBeenCalledWith("first", expect.any(Function), expect.anything());
+      expect(ble.stopLEScan).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("collects and deduplicates candidates for the full window, then stops scanning", async () => {
+    vi.useFakeTimers();
+    let callback: ScanCallback | undefined;
+    ble.requestLEScan.mockImplementation(async (_options, received) => { callback = received; });
+    try {
+      const result = scanForCandidates(1000);
+      await vi.waitFor(() => expect(ble.requestLEScan).toHaveBeenCalledOnce());
+      callback?.({ device: { deviceId: "bad" }, localName: "Headphones" });
+      callback?.({ device: { deviceId: "one" }, uuids: [SERVICE_ADV], localName: "X6 First" });
+      callback?.({ device: { deviceId: "one", name: "X6 First Printer" }, uuids: [SERVICE_ADV] });
+      callback?.({ device: { deviceId: "two" }, localName: "X6 Second" });
+      let completed = false;
+      void result.then(() => { completed = true; });
+      await Promise.resolve();
+      expect(completed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(result).resolves.toMatchObject([
+        { deviceId: "one", name: "X6 First Printer" },
+        { deviceId: "two", name: "X6 Second" },
+      ]);
+      expect(ble.stopLEScan).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns no candidates when a full scan finds nothing", async () => {
+    vi.useFakeTimers();
+    ble.requestLEScan.mockImplementation(async () => {});
+    try {
+      const result = scanForCandidates(1000);
+      await vi.waitFor(() => expect(ble.requestLEScan).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(result).resolves.toEqual([]);
+      expect(ble.stopLEScan).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
   });
 });

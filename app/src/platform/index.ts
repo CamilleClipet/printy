@@ -25,4 +25,4 @@ export const saveFile: SaveFile = files.saveFile;
 export const shareFile: ShareFile = files.shareFile;
 export const saveOrShareImage: SaveImage = files.saveOrShareImage;
 export { ChooserCancelled } from "./types";
-export type { PrinterTransport, TransportHooks, SaveFile, SaveImage, SaveOutcome, ShareFile, ShareResult } from "./types";
+export type { PrinterTransport, PrinterCandidate, TransportHooks, SaveFile, SaveImage, SaveOutcome, ShareFile, ShareResult } from "./types";

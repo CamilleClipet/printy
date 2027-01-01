@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChooserCancelled } from "../types";
-import { printerTransport } from "./bluetooth";
-import { RX, SERVICE, SERVICE_ADV, TX } from "../../printer/protocol";
+import { findDriverService, printerTransport } from "./bluetooth";
+import { RX, SERVICE, SERVICE_ADV, TX } from "../../printer/drivers/tiny";
 
-function setupBluetooth(options: { notifyError?: Error; deviceName?: string } = {}) {
+function setupBluetooth(options: { notifyError?: Error; deviceName?: string; failingServices?: string[] } = {}) {
   const statusListener: { listener?: EventListener } = {};
   const tx = {
     writeValueWithoutResponse: vi.fn(async (bytes: Uint8Array) => { void bytes; }),
@@ -20,7 +20,10 @@ function setupBluetooth(options: { notifyError?: Error; deviceName?: string } = 
   const service = {
     getCharacteristic: vi.fn(async (uuid: string) => uuid === TX ? tx : uuid === RX ? rx : null),
   };
-  const server = { getPrimaryService: vi.fn(async () => service) };
+  const server = { getPrimaryService: vi.fn(async (uuid: string) => {
+    if (options.failingServices?.includes(uuid)) throw new Error(`missing ${uuid}`);
+    return service;
+  }) };
   const device = {
     name: options.deviceName ?? "X6 Test Printer",
     addEventListener: vi.fn(),
@@ -66,6 +69,20 @@ describe("Web Bluetooth transport", () => {
 
     await expect(printerTransport.connect({ onDisconnect: vi.fn(), onNotify: vi.fn() })).resolves.toBe("X6 Test Printer");
     expect(warning).toHaveBeenCalledWith("Notifications unavailable", expect.any(Error));
+  });
+
+  it("probes the preferred driver's service before trying the other registered drivers", async () => {
+    const { server } = setupBluetooth({ deviceName: "X6 Test Printer" });
+    await printerTransport.connect({ onDisconnect: vi.fn(), onNotify: vi.fn() });
+    expect(server.getPrimaryService.mock.calls.map(([uuid]) => uuid)).toEqual([SERVICE]);
+    expect(printerTransport.activeDriver?.()?.id).toBe("tiny");
+  });
+
+  it("keeps probing after a service failure and throws the last error if none match", async () => {
+    const { server } = setupBluetooth({ deviceName: "X6 Test Printer", failingServices: [SERVICE] });
+    await expect(findDriverService(server as unknown as BluetoothRemoteGATTServer, "X6 Test Printer"))
+      .rejects.toThrow(`missing ${SERVICE}`);
+    expect(server.getPrimaryService).toHaveBeenCalledWith(SERVICE);
   });
 
   it("writes without response when available and falls back to writeValue", async () => {

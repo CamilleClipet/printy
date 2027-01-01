@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CMD, ENERGY, crc8, packRow, packet, WIDTH } from "./protocol";
+import { CMD, ENERGY, crc8, packRow, packet, tinyDriver } from "./tiny";
+import { WIDTH } from "../paper";
 
 function independentCrc8(data: Iterable<number>): number {
   let crc = 0;
@@ -73,5 +74,17 @@ describe("printer protocol", () => {
     const row = packRow(bits, 0, 576);
     expect(row).toHaveLength(72);
     expect(row[71]).toBe(0x80);
+  });
+
+  it("encodes the established packet sequence and reports progress at the same rows", () => {
+    const bits = new Uint8Array(8 * 81);
+    bits[0] = 1;
+    bits[8 * 41] = 1;
+    bits[8 * 80] = 1;
+    const packets = [...tinyDriver.encode({ bits, height: 81, width: 8, darkness: 3 })];
+    expect(packets.map(({ bytes }) => [...bytes])).toEqual([
+      ...[CMD.quality200(), CMD.energy(ENERGY[3]), CMD.applyEnergy(), CMD.speed(4), CMD.update(), CMD.latticeStart(), CMD.row(packRow(bits, 0, 8)), CMD.feed(40), CMD.row(packRow(bits, 41, 8)), CMD.feed(38), CMD.row(packRow(bits, 80, 8)), CMD.feed(90), CMD.latticeEnd()].map((bytes) => [...bytes]),
+    ]);
+    expect(packets.flatMap(({ progress }) => progress === undefined ? [] : [progress])).toEqual([0, 49, 99]);
   });
 });
