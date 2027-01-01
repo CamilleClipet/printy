@@ -1,4 +1,4 @@
-import { WIDTH } from "../printer/protocol";
+import { WIDTH } from "../printer/paper";
 import { textInkCutoff, textInkOutline, type TextInk } from "./textInk";
 import type { RenderSource } from "./types";
 

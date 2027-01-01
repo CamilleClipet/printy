@@ -1,8 +1,29 @@
 import { ChooserCancelled, type PrinterTransport } from "../types";
-import { RX, SERVICE, SERVICE_ADV, TX } from "../../printer/protocol";
+import type { PrinterDriver } from "../../printer/driver";
+import { DEFAULT_DRIVER, driverForName, DRIVERS, webRequestOptions } from "../../printer/drivers";
 
 let device: BluetoothDevice | null = null;
 let tx: BluetoothRemoteGATTCharacteristic | null = null;
+let selectedDriver: PrinterDriver = DEFAULT_DRIVER;
+
+export async function findDriverService(
+  server: BluetoothRemoteGATTServer,
+  name: string,
+  drivers: readonly PrinterDriver[] = DRIVERS,
+): Promise<{ driver: PrinterDriver; service: BluetoothRemoteGATTService }> {
+  const preferred = driverForName(name, drivers);
+  const orderedDrivers = [preferred, ...drivers.filter((driver) => driver.id !== preferred.id)];
+  let lastError: unknown;
+  for (const driver of orderedDrivers) {
+    try {
+      return { driver, service: await server.getPrimaryService(driver.gatt.service) };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (lastError instanceof Error) throw lastError;
+  throw new Error(String(lastError ?? "print service not found"));
+}
 
 export const printerTransport: PrinterTransport = {
   get supported() {
@@ -12,24 +33,22 @@ export const printerTransport: PrinterTransport = {
   async connect({ onDisconnect, onNotify }) {
     let step = "choosing the printer";
     try {
-      const selectedDevice = await navigator.bluetooth.requestDevice({
-        filters: [{ namePrefix: "X6" }, { services: [SERVICE_ADV] }],
-        optionalServices: [SERVICE, SERVICE_ADV],
-      });
+      const selectedDevice = await navigator.bluetooth.requestDevice(webRequestOptions());
       selectedDevice.addEventListener("gattserverdisconnected", () => {
         device = null;
         tx = null;
+        selectedDriver = DEFAULT_DRIVER;
         onDisconnect();
       });
       step = "connecting";
       if (!selectedDevice.gatt) throw new Error("no GATT server");
       const server = await selectedDevice.gatt.connect();
       step = "finding the print service";
-      const service = await server.getPrimaryService(SERVICE);
+      const { driver, service } = await findDriverService(server, selectedDevice.name ?? "");
       step = "finding the write channel";
-      const write = await service.getCharacteristic(TX);
+      const write = await service.getCharacteristic(driver.gatt.write);
       step = "finding the status channel";
-      const status = await service.getCharacteristic(RX);
+      const status = await service.getCharacteristic(driver.gatt.notify);
       step = "turning on status updates";
       try {
         await status.startNotifications();
@@ -45,16 +64,22 @@ export const printerTransport: PrinterTransport = {
       }
       device = selectedDevice;
       tx = write;
+      selectedDriver = driver;
       return selectedDevice.name || "Connected";
     } catch (error) {
       tx = null;
       device = null;
+      selectedDriver = DEFAULT_DRIVER;
       if ((error as { name?: string } | null)?.name === "NotFoundError" && step === "choosing the printer") {
         throw new ChooserCancelled();
       }
       const detail = error instanceof Error ? error.message || error.name : String(error);
       throw new Error(`Connection failed while ${step}: ${detail}`, { cause: error });
     }
+  },
+
+  activeDriver() {
+    return device ? selectedDriver : null;
   },
 
   async write(bytes) {

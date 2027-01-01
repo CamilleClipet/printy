@@ -12,3 +12,5 @@ export function printWidthDots(paperMm: number): number {
   const dots = printableMm * 8;
   return Math.round(dots / 8) * 8;
 }
+
+export const WIDTH = printWidthDots(DEFAULT_PAPER_MM);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChooserCancelled, type PrinterTransport } from "../platform/types";
 import { Printer, printerProblem, type PrinterCallbacks, type PrinterEnvironment } from "./bluetooth";
-import { CMD, ENERGY, MOTOR_SPEED, packRow } from "./protocol";
+import { CMD, ENERGY, MOTOR_SPEED, packRow } from "./drivers/tiny";
 
 function setupPrinter(options: { supported?: boolean; deviceName?: string; native?: boolean; savedName?: string | null; maxWrite?: number | null; stateReplies?: number[] } = {}) {
   const writes: Uint8Array[] = [];

@@ -1,6 +1,14 @@
+import type { PrinterDriver } from "../printer/driver";
+
 export type TransportHooks = {
   onDisconnect(): void;
   onNotify(bytes: Uint8Array): void;
+};
+
+export type PrinterCandidate = {
+  deviceId: string;
+  name: string;
+  drivers: { driver: PrinterDriver; confidence: number }[];
 };
 
 export interface PrinterTransport {
@@ -8,6 +16,8 @@ export interface PrinterTransport {
   connect(hooks: TransportHooks): Promise<string>;
   reconnect?(hooks: TransportHooks): Promise<string>;
   lastDeviceName?(): string | null;
+  activeDriver?(): PrinterDriver | null;
+  scanForCandidates?(windowMs?: number): Promise<PrinterCandidate[]>;
   /** Largest single write the link accepts (MTU - 3), or null when unknown. */
   maxWriteBytes?(): number | null;
   write(bytes: Uint8Array): Promise<void>;

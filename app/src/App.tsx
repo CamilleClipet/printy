@@ -7,7 +7,7 @@ import { renderText } from "./render/renderText";
 import type { RenderedPrint } from "./render/types";
 import { loadSavedImage, saveImage } from "./imageStore";
 import { addPadding, SPACING_LABELS, type Spacing } from "./render/padding";
-import { MAX_DARKNESS, type Darkness } from "./printer/protocol";
+import { MAX_DARKNESS, type Darkness } from "./printer/driver";
 import { isTextInk, TEXT_INK_HINTS, TEXT_INK_LABELS, TEXT_INKS, type TextInk } from "./render/textInk";
 import { clampPaperMm, DEFAULT_PAPER_MM, MAX_PAPER_MM, MIN_PAPER_MM, PAPER_PRESETS, printWidthDots } from "./printer/paper";
 import { isNativePlatform, saveOrShareImage, type SaveOutcome } from "./platform";
