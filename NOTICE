@@ -1,0 +1,17 @@
+Printy
+Copyright 2026 Camille Clipet
+
+This product includes data and detection logic derived from TiMini-Print
+(https://github.com/Dejniel/TiMini-Print), licensed under the Apache License,
+Version 2.0. The printer catalog in app/src/printer/catalog/ was generated from
+timiniprint/data/*.json and ported from timiniprint/devices/ at commit
+361af97b7559fd7c8f77323b66ccd6a9388b6b44, and modified (converted to
+TypeScript, filtered). The full license text is in
+app/src/printer/catalog/LICENSE.TiMini-Print.
+
+TiMini-Print's NOTICE:
+
+  TiMini-Print
+  Copyright 2026 Daniel Banecki
+
+  Licensed under the Apache License, Version 2.0. See LICENSE for the full terms.
